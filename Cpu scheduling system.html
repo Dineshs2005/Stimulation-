@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>CPU Scheduling Simulator</title>
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        margin: 20px;
+        display: flex;
+        flex-direction: row;
+        gap: 50px;
+    }
+    .input-section {
+        width: 35%;
+    }
+    table, th, td {
+        border: 1px solid black;
+        border-collapse: collapse;
+        padding: 5px;
+        text-align: center;
+    }
+    .output-section {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 20px;
+        width: 65%;
+    }
+    .gantt-chart {
+        display: flex;
+        align-items: flex-end;
+    }
+    .gantt-block {
+        border: 1px solid black;
+        padding: 10px;
+        margin: 0 2px;
+        background-color: lightblue;
+        text-align: center;
+    }
+    .tat-wt {
+        font-size: 1.2em;
+        font-weight: bold;
+    }
+</style>
+</head>
+<body>
+
+<div class="input-section">
+    <h2>CPU Scheduling Simulator</h2>
+    <table id="processTable">
+        <tr>
+            <th>PID</th>
+            <th>Arrival Time</th>
+            <th>Burst Time</th>
+            <th>Priority</th>
+        </tr>
+        <tr>
+            <td><input type="text" value="P1"></td>
+            <td><input type="number" value="0"></td>
+            <td><input type="number" value="5"></td>
+            <td><input type="number" value="2"></td>
+        </tr>
+    </table>
+    <button onclick="addRow()">Add Process</button>
+    <br><br>
+    <label>Algorithm: 
+        <select id="algorithm">
+            <option value="FCFS">FCFS</option>
+            <option value="SJF">SJF (Non-preemptive)</option>
+            <option value="RR">Round Robin</option>
+            <option value="Priority">Priority Scheduling</option>
+        </select>
+    </label>
+    <br><br>
+    <label>Time Quantum (for RR): <input type="number" id="timeQuantum" value="2"></label>
+    <br><br>
+    <button onclick="runScheduler()">Run</button>
+</div>
+
+<div class="output-section">
+    <div id="ganttContainer">
+        <h3>Gantt Chart</h3>
+        <div class="gantt-chart" id="ganttChart"></div>
+    </div>
+    <div id="result" class="tat-wt"></div>
+</div>
+
+<script>
+function addRow() {
+    let table = document.getElementById("processTable");
+    let row = table.insertRow();
+    for (let i = 0; i < 4; i++) {
+        let cell = row.insertCell();
+        if (i === 0) cell.innerHTML = `<input type="text" value="P${table.rows.length - 1}">`;
+        else cell.innerHTML = `<input type="number" value="0">`;
+    }
+}
+
+function runScheduler() {
+    let table = document.getElementById("processTable");
+    let processes = [];
+    for (let i = 1; i < table.rows.length; i++) {
+        let cells = table.rows[i].cells;
+        processes.push({
+            pid: cells[0].children[0].value,
+            arrival: parseInt(cells[1].children[0].value),
+            burst: parseInt(cells[2].children[0].value),
+            priority: parseInt(cells[3].children[0].value),
+            remaining: parseInt(cells[2].children[0].value)
+        });
+    }
+
+    let algo = document.getElementById("algorithm").value;
+    let tq = parseInt(document.getElementById("timeQuantum").value);
+    let gantt = [];
+    let time = 0;
+    let completed = 0;
+    let n = processes.length;
+
+    if (algo === "FCFS") {
+        processes.sort((a,b) => a.arrival - b.arrival);
+        for (let p of processes) {
+            if (time < p.arrival) time = p.arrival;
+            gantt.push({pid: p.pid, start: time, end: time + p.burst});
+            time += p.burst;
+            p.ct = time;
+        }
+    }
+    else if (algo === "SJF") {
+        let ready = [];
+        processes.sort((a,b) => a.arrival - b.arrival);
+        while (completed < n) {
+            ready = processes.filter(p => p.arrival <= time && !p.ct);
+            if (ready.length === 0) {
+                time++;
+                continue;
+            }
+            ready.sort((a,b) => a.burst - b.burst);
+            let p = ready[0];
+            gantt.push({pid: p.pid, start: time, end: time + p.burst});
+            time += p.burst;
+            p.ct = time;
+            completed++;
+        }
+    }
+    else if (algo === "Priority") {
+        while (completed < n) {
+            let ready = processes.filter(p => p.arrival <= time && !p.ct);
+            if (ready.length === 0) {
+                time++;
+                continue;
+            }
+            ready.sort((a,b) => a.priority - b.priority);
+            let p = ready[0];
+            gantt.push({pid: p.pid, start: time, end: time + p.burst});
+            time += p.burst;
+            p.ct = time;
+            completed++;
+        }
+    }
+    else if (algo === "RR") {
+        processes.sort((a,b) => a.arrival - b.arrival);
+        let queue = [];
+        let index = 0;
+        while (completed < n) {
+            while (index < n && processes[index].arrival <= time) {
+                queue.push(processes[index]);
+                index++;
+            }
+            if (queue.length === 0) {
+                time++;
+                continue;
+            }
+            let p = queue.shift();
+            let execTime = Math.min(tq, p.remaining);
+            gantt.push({pid: p.pid, start: time, end: time + execTime});
+            time += execTime;
+            p.remaining -= execTime;
+            while (index < n && processes[index].arrival <= time) {
+                queue.push(processes[index]);
+                index++;
+            }
+            if (p.remaining > 0) queue.push(p);
+            else {
+                p.ct = time;
+                completed++;
+            }
+        }
+    }
+
+    // Calculate TAT and WT
+    let totalTAT = 0, totalWT = 0;
+    for (let p of processes) {
+        p.tat = p.ct - p.arrival;
+        p.wt = p.tat - p.burst;
+        totalTAT += p.tat;
+        totalWT += p.wt;
+    }
+
+    // Display Gantt Chart
+    let ganttDiv = document.getElementById("ganttChart");
+    ganttDiv.innerHTML = "";
+    gantt.forEach(g => {
+        let block = document.createElement("div");
+        block.className = "gantt-block";
+        block.style.width = (g.end - g.start) * 30 + "px";
+        block.innerHTML = `${g.pid}<br>${g.start}-${g.end}`;
+        ganttDiv.appendChild(block);
+    });
+
+    // Display Results
+    document.getElementById("result").innerHTML = 
+        `Average TAT: ${(totalTAT/n).toFixed(2)} | Average WT: ${(totalWT/n).toFixed(2)}`;
+}
+</script>
+
+</body>
+  </html>
